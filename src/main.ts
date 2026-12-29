@@ -212,7 +212,7 @@ async function main(){
     button('again').disabled=privateRestart
     if(privateRestart)button('again').textContent='Waiting'
   }
-  const seats={maxPlayers:2}
+  const seats={maxPlayers:2,runHidden:true}
   function closed(why:string){
     room=undefined;radio.stop()
     lobby('Room closed',why,'New room',connect)

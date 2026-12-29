@@ -14,6 +14,8 @@ export type Game = {
   player?: object
   /** What the host `share`s with everyone. */
   shared?: object
+  /** What the host `place`s, such as enemies. */
+  thing?: object
   /** What goes along with each message, by its name. */
   messages?: object
   /** What the host `show`s one player. */
@@ -43,6 +45,14 @@ export type Player<G extends Game = any> = {
   /** The same values, but numbers glide from one to the next. Draw other players with these: `player.smooth.x`. */
   readonly smooth: Readonly<Partial<Part<G, 'player'>>>
 } & Partial<Part<G, 'player'>>
+
+/** Something that is nobody's own, such as a ball or an enemy, with everything the host `place`d on top. It stays the same object until it's removed. */
+export type Thing<G extends Game = any> = {
+  /** The name the host gave it. */
+  readonly id: string
+  /** The same values, but numbers glide from one to the next. Draw with these: `thing.smooth.x`. */
+  readonly smooth: Readonly<Partial<Part<G, 'thing'>>>
+} & Readonly<Partial<Part<G, 'thing'>>>
 
 /** Who something is for: a player, an id, a list of them, or the `'host'`. */
 export type To = 'host' | string | { readonly id: string } | readonly (string | { readonly id: string })[]
@@ -92,6 +102,12 @@ export type JoinOptions = {
   create?: boolean | 'only'
   /** The game's name in its address on Devs Listened. Only needed when it runs somewhere else, such as on your computer. */
   game?: string
+  /**
+   * `true` keeps the game going while this player looks at another tab or window, for as long as they're in a room.
+   * Otherwise the browser stops it, and when that's the host, it stops for everyone. Your `requestAnimationFrame` loop
+   * just goes on. `false` unless you say so.
+   */
+  runHidden?: boolean
   /** A class with the shape of a `WebSocket`, in place of our server. For a practice page that plays without one. */
   socket?: new (address: string) => any
 }
@@ -108,6 +124,14 @@ export type OpenRoom<About = any> = {
   readonly maxPlayers: number
   /** What the host said about it with `makePublic`. Check it, as a player could write anything. */
   readonly about: About
+}
+
+/** For `playOnline`: the same as for `join`, without `code` and `create`. */
+export type OnlineOptions<About = any> = Omit<JoinOptions, 'code' | 'create'> & {
+  /** What the list says about a room that this opens, such as the map. At most 1 KB. */
+  about?: object
+  /** Which rooms will do, such as those with the same map. All of them unless you say so. */
+  fits?: (room: OpenRoom<About>) => boolean
 }
 
 /** What `join` gives you. */
@@ -144,6 +168,30 @@ export type Room<G extends Game = any> = {
    * @returns A function that stops it. It doesn't clean up the players who are still here.
    */
   onPlayer(run: (player: Player<G>) => void | (() => void)): () => void
+  /** Everything the host has placed. */
+  readonly things: Thing<G>[]
+  /** The thing with this name. */
+  thing(id: string): Thing<G> | undefined
+  /**
+   * Runs for each thing: those that are here, and everything the host places later. For the host too. What it returns
+   * runs when it's removed.
+   *
+   * @example
+   * room.onThing((thing) => { const enemy = addEnemy(thing.id); return () => enemy.remove() })
+   *
+   * @returns A function that stops it. It doesn't clean up the things that are still here.
+   */
+  onThing(run: (thing: Thing<G>) => void | (() => void)): () => void
+  /**
+   * Puts something in the room, or changes it: a ball, an enemy, a door. Call it every frame if you like: it sends what
+   * changed, 20 times a second. Those who join later get it too, and so does the next host. `null` deletes a value.
+   * Only the host can, and anyone else gets a warning in the console.
+   *
+   * @throws When the values have a name every thing has already, such as `id`.
+   */
+  place(id: string, values: { [K in keyof Part<G, 'thing'>]?: Part<G, 'thing'>[K] | null }): void
+  /** Takes a thing out of the room. Only the host can. */
+  remove(thing: string | { readonly id: string }): void
   /**
    * Your position, score and so on, which everyone can read as `player.x`. Call it every frame if you like: it sends
    * what changed, 20 times a second. `null` deletes a value.
@@ -160,9 +208,9 @@ export type Room<G extends Game = any> = {
   share(values: { [K in keyof Part<G, 'shared'>]?: Part<G, 'shared'>[K] | null }): void
   /**
    * Something that happens once. It goes to everyone else, unless you say who it's for. Those who join later don't get it.
-   * While your connection is down, the first 64 wait for it.
+   * While your connection is down, the first 64 wait for it. Bytes, such as a `Uint8Array`, arrive as a `Uint8Array`.
    *
-   * @throws When it's over 60 KB, or has the name of one of the room's own events.
+   * @throws When it's over 512 KB, or has the name of one of the room's own events.
    */
   send<K extends Name<Part<G, 'messages'>>>(name: K, data?: Part<G, 'messages'>[K], to?: To): void
   /**
@@ -237,13 +285,19 @@ export type DevsListened = {
    */
   join<G extends Game = any>(options?: JoinOptions): Promise<Room<G>>
   /**
-   * For a game you can also play alone. Adds "Invite friends" to the site's menu, and runs once there is a room:
+   * For a game you can also play alone. Adds "Play with friends" to the site's menu, and runs once there is a room:
    * when they invite someone, were invited themselves, or loaded the page again while playing together. It runs again
    * if they play together a second time.
    *
    * @param failed Runs when they can't join. Without it, the reason is in the console.
    */
   withFriends<G extends Game = any>(options: JoinOptions, run: (room: Room<G>) => void, failed?: (error: JoinError) => void): void
+  /**
+   * Plays with strangers: joins the fullest public room with space, or opens one that others can join.
+   *
+   * @throws A `JoinError` with the reason `offline` when the server can't be reached.
+   */
+  playOnline<G extends Game = any>(options?: OnlineOptions): Promise<Room<G>>
   /**
    * The public rooms of this game, the fullest first. Join one with `join({ code })`, which can still throw `full`.
    *

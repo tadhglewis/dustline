@@ -15,19 +15,13 @@ const reasons:Partial<Record<EndReason,string>>={
 }
 export const explain=(reason?:EndReason)=>reason&&reasons[reason]||'The room was closed.'
 
-// Browsers slow down the timers of a hidden page, but not those of a worker.
-// The rival can then drive on while the host looks at another tab.
+// The room keeps these frames coming while the page is hidden, so that the
+// rival can drive on while the host looks at another tab.
 function clock(run:()=>void){
-  try{
-    const url=URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),8)'],{type:'text/javascript'}))
-    const worker=new Worker(url)
-    URL.revokeObjectURL(url)
-    worker.onmessage=run
-    return ()=>worker.terminate()
-  }catch{
-    const timer=setInterval(run,8)
-    return ()=>clearInterval(timer)
-  }
+  let id=0
+  const next=()=>{id=requestAnimationFrame(next);run()}
+  next()
+  return ()=>cancelAnimationFrame(id)
 }
 const compact=(packet:HostMessage):HostMessage=>
   JSON.parse(JSON.stringify(packet,(_,x)=>typeof x==='number'?Math.round(x*10000)/10000:x))
