@@ -59,16 +59,15 @@ npm run release
 npm start
 ```
 
-- `npm run dev` — Vite dev server + room service on `http://127.0.0.1:5188`
+- `npm run dev` — Vite dev server on `http://127.0.0.1:5188`
 - `npm run build` — Type-check and build `dist/`
 - `npm run offline` — Pack `dist/`, terrain `.bin` files, textures, Blender `.glb` meshes, fonts, and credits into standalone `DUSTLINE.html` (`scripts/offline.mjs`)
-- `npm run package:server` — Build `DUSTLINE-server.zip` for private 1v1 rooms
-- `npm run release` — Run `build`, `offline`, and `package:server` in order
-- `npm start` — Serve the production build and local room server on `http://127.0.0.1:5189`
+- `npm run release` — Run `build` and `offline` in order
+- `npm start` — Serve the production build on `http://127.0.0.1:5189`
 
 ## Private 1v1 rooms
 
-Static hosting supports all solo modes (Chase, Quick Run, AI Duel). For a private 1v1 human match, run `npm start` (or extract `DUSTLINE-server.zip` from Releases and run `node server/game.mjs`), open `http://127.0.0.1:5189/?mode=duel`, and choose **Invite a friend**. For LAN play, run `npm run lan` (`--lan --port 5190`). See [`server/PLAY.md`](server/PLAY.md).
+This copy of DUSTLINE runs its private duels on [Devs Listened multiplayer](https://devslistened.tadhglewis.com/multiplayer) instead of the author's own room server, so it needs no server of its own. The browser of whoever opened the room runs the duel (`src/network/match.ts`). Changed in December 2026. The [original](https://github.com/will-decker/dustline) has the version with a server.
 
 ## Sources & license
 

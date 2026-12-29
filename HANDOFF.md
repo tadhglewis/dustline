@@ -64,7 +64,7 @@ If picking up DUSTLINE for **Wave 5** or turning this vertical slice into a deep
    - Add a second/third lunar course or loopable time-trial / sector-medal progression (Bronze/Silver/Gold + local ghost replay or shareable best-time challenge URL, similar to FOLD).
    - Add escalating Chase difficulty / endless relay sectors or rival AI archetypes.
 3. **Public multiplayer hosting:**
-   - Currently static hosting (Vercel) supports all solo modes; private 1v1 human rooms require running `DUSTLINE-server.zip` (`server/game.mjs`) on a WebSocket-capable Node host (Fly.io / Railway / Render) and wiring the client room endpoint.
+   - Private 1v1 human rooms run on Devs Listened multiplayer and need no server of this repository
 4. **Mobile touch ergonomics & arcade distribution:**
    - Real-device phone playtest of steering/aim/boost touch controls (only Chromium touch emulation has been tested so far).
    - Optional clean `dist/` ZIP export for **SpawnPad (`spawnpad.gg`)** or **itch.io** discovery.

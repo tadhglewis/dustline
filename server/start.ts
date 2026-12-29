@@ -1,12 +1,11 @@
-import {createServer,Server} from 'node:http'
+import {createServer} from 'node:http'
 import {readFileSync,statSync} from 'node:fs'
 import {networkInterfaces} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {brotliCompressSync,constants} from 'node:zlib'
-import {attachRooms} from './rooms'
 
 const flags=process.argv.slice(2),lan=flags.includes('--lan')
-const development=process.env.DUSTLINE_PACKAGE!=='1'&&flags.includes('--dev')
+const development=flags.includes('--dev')
 const port=Number(flags.includes('--port')?flags[flags.indexOf('--port')+1]:process.env.PORT||(development?5188:5189))
 const host=lan?'0.0.0.0':process.env.DUSTLINE_HOST||'127.0.0.1'
 const types:Record<string,string>={
@@ -15,11 +14,9 @@ const types:Record<string,string>={
   txt:'text/plain; charset=utf-8',glb:'model/gltf-binary',bin:'application/octet-stream'
 }
 async function launch(){
-  if(process.env.DUSTLINE_PACKAGE!=='1'&&development){
+  if(development){
     const {createServer:dev}=await import('vite')
     const vite=await dev({server:{host,port,strictPort:true}})
-    if(!(vite.httpServer instanceof Server))throw Error("DUSTLINE requires an HTTP server with WebSocket upgrades.")
-    await attachRooms(vite.httpServer)
     await vite.listen();vite.printUrls()
     return
   }
@@ -57,7 +54,6 @@ async function launch(){
     res.setHeader('Content-Length',data.length)
     res.end(req.method==='HEAD'?undefined:data)
   })
-  await attachRooms(server,'dist')
   server.listen(port,host,()=>{
     console.log('DUSTLINE  /  http://127.0.0.1:'+port+'/')
     if(lan)for(const net of Object.values(networkInterfaces()).flat()){

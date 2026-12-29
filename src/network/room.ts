@@ -1,30 +1,51 @@
 import type {Ray} from 'three'
-import {clamp} from '../simulation/course'
+import {clamp,type Course} from '../simulation/course'
 import type {Drive} from '../simulation/buggy'
 import type {Encounter} from '../simulation/encounter'
 import {present,unpackEvents,type Sample} from '../simulation/frame'
-import {CHANNEL,ID,type ClientMessage,type ServerMessage} from './protocol'
+import type {Room as Channel,EndReason} from '../multiplayer'
+import {Match,PATIENCE} from './match'
+import type {DriverMessage,Duel,HostMessage} from './protocol'
 
-export function invited(){
-  const id=new URLSearchParams(location.hash.slice(1)).get('room')
-  return id&&ID.test(id)?id:undefined
+const reasons:Partial<Record<EndReason,string>>={
+  'not-found':'This invite has expired. Ask for a new link.',
+  full:'Both seats in this room are taken.',
+  moved:'You opened this duel in another tab.',
+  offline:'The room could not be reached. Check your connection and try again.',
 }
-export function address(id:string){
-  const url=new URL(location.href)
-  url.search='';url.hash='room='+id
-  return url.toString()
+export const explain=(reason?:EndReason)=>reason&&reasons[reason]||'The room was closed.'
+
+// Browsers slow down the timers of a hidden page, but not those of a worker.
+// The rival can then drive on while the host looks at another tab.
+function clock(run:()=>void){
+  try{
+    const url=URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),8)'],{type:'text/javascript'}))
+    const worker=new Worker(url)
+    URL.revokeObjectURL(url)
+    worker.onmessage=run
+    return ()=>worker.terminate()
+  }catch{
+    const timer=setInterval(run,8)
+    return ()=>clearInterval(timer)
+  }
 }
+const compact=(packet:HostMessage):HostMessage=>
+  JSON.parse(JSON.stringify(packet,(_,x)=>typeof x==='number'?Math.round(x*10000)/10000:x))
+
+// One driver's side of a duel. Whoever hosts the room also runs the Match,
+// and drives through the same messages as their rival.
 export class Room {
-  private socket:WebSocket
+  private match?:Match
+  private stop?:()=>void
   private ping:number
-  private openTimer:number
+  private lostTimer=0
   private sent=0
   private lastInput=''
   private queue:Sample[]=[]
   private time=0
   private closed=false
+  private isReady=false
   private drawn=0
-  id=''
   delay=0
   round=0
   side=0
@@ -33,49 +54,91 @@ export class Room {
   onStart=(_sample:Sample)=>{}
   onError=(_why:string)=>{}
   onVote=(_mine:boolean,_other:boolean)=>{}
-  constructor(id?:string){
-    const url=new URL(CHANNEL,location.href)
-    url.protocol=location.protocol==='https:'?'wss:':'ws:'
-    this.socket=new WebSocket(url)
-    this.openTimer=window.setTimeout(()=>this.fail('The room server did not respond.'),6500)
+  constructor(private channel:Channel<Duel>,private course:Course){
     this.ping=window.setInterval(()=>this.send({type:'ping',at:performance.now()}),2300)
-    this.socket.onopen=()=>this.send({type:'join',id})
-    this.socket.onmessage=({data})=>{
+    const mine=()=>channel.me.id
+    channel.on('driver',(msg,from)=>this.receive(from.id,msg))
+    channel.on('duel',(msg,from)=>{if(from.isHost)this.take(msg)})
+    channel.on('away',p=>this.match?.away(p.id,true))
+    channel.on('back',p=>this.match?.away(p.id,false))
+    channel.on('leave',p=>this.match?.leave(p.id))
+    channel.on('host',()=>this.arrange())
+    channel.on('offline',()=>{
+      this.match?.away(mine(),true)
+      this.lostTimer=window.setTimeout(()=>{this.unhost();this.round=0;this.queue=[];if(this.isReady)this.onWait(true)},PATIENCE)
+    })
+    channel.on('online',()=>{
+      window.clearTimeout(this.lostTimer)
+      this.match?.away(mine(),false)
+      this.arrange()
+    })
+    channel.on('end',reason=>{
       if(this.closed)return
-      const msg:ServerMessage=JSON.parse(data)
-      switch(msg.type){
-        case 'joined':
-          window.clearTimeout(this.openTimer)
-          this.id=msg.id;this.onWait(false);return
-        case 'start':
-          this.queue=[msg.sample];this.time=this.sent=this.drawn=0;this.lastInput=''
-          this.round=msg.round;this.side=msg.side
-          this.delay=performance.now()+msg.delay*1000-this.latency*.5
-          this.onStart(msg.sample);return
-        case 'sample':
-          this.queue.push(msg.sample)
-          if(this.queue.length>64)this.queue.shift()
-          return
-        case 'pong':this.latency=Math.round(performance.now()-msg.at);return
-        case 'leave':this.queue=[];this.round=0;this.onWait(true);return
-        case 'vote':this.onVote(msg.mine,msg.other);return
-        case 'error':this.fail(msg.text);return
-      }
-    }
-    this.socket.onclose=()=>this.fail(this.id?'Room disconnected. Start a new room to reconnect.':'The room server is unavailable.')
-    this.socket.onerror=()=>this.fail('The room server is unavailable.')
+      this.close();this.onError(explain(reason))
+    })
+    this.arrange()
   }
-  private send(msg:ClientMessage){
-    if(!this.closed&&this.socket.readyState===WebSocket.OPEN)this.socket.send(JSON.stringify(msg))
-  }
-  private fail(why:string){
+  get link(){return this.channel.link}
+  get isHost(){return this.channel.isHost}
+  get offline(){return !!window.DevsListened&&!window.DevsListened.room}
+  get rival(){return this.channel.others[0]}
+  // Only a driver who has pressed the button takes a seat.
+  ready(){this.isReady=true;this.arrange()}
+  private arrange(){
     if(this.closed)return
-    this.close();this.onError(why)
+    if(!this.channel.isHost)this.unhost()
+    else if(!this.match){
+      const match=this.match=new Match(this.course)
+      this.stop=clock(()=>match.advance(performance.now()))
+      this.channel.send('duel',{type:'hello'})
+    }
+    if(this.isReady)this.send({type:'ready',round:this.round})
+  }
+  private unhost(){
+    this.stop?.();this.match?.dispose()
+    this.stop=this.match=undefined
+  }
+  private receive(id:string,msg:DriverMessage){
+    const match=this.match
+    if(!match||!msg||typeof msg!=='object')return
+    const reply=(packet:HostMessage)=>{
+      if(id===this.channel.me.id)this.take(packet)
+      else this.channel.send('duel',compact(packet),id)
+    }
+    if(msg.type==='ping')reply({type:'pong',at:msg.at})
+    else if(msg.type==='ready')match.enter(id,msg.round,reply)
+    else match.receive(id,msg)
+  }
+  private take(msg:HostMessage){
+    if(this.closed)return
+    switch(msg.type){
+      case 'hello':this.arrange();return
+      case 'joined':this.queue=[];this.round=0;this.onWait(false);return
+      case 'start':
+        this.queue=[msg.sample];this.time=this.sent=this.drawn=0;this.lastInput=''
+        this.round=msg.round;this.side=msg.side
+        this.delay=performance.now()+msg.delay*1000-this.latency*.5
+        this.onStart(msg.sample);return
+      case 'sample':
+        this.queue.push(msg.sample)
+        if(this.queue.length>64)this.queue.shift()
+        return
+      case 'pong':this.latency=Math.round(performance.now()-msg.at);return
+      case 'leave':this.queue=[];this.round=0;this.onWait(true);return
+      case 'vote':this.onVote(msg.mine,msg.other);return
+    }
+  }
+  private send(msg:DriverMessage){
+    if(this.closed)return
+    if(this.match)this.receive(this.channel.me.id,msg)
+    else if(!this.offline)this.channel.send('driver',msg,'host')
   }
   close(){
+    if(this.closed)return
     this.closed=true;this.queue=[]
-    window.clearTimeout(this.openTimer);window.clearInterval(this.ping)
-    this.socket.close()
+    window.clearInterval(this.ping);window.clearTimeout(this.lostTimer)
+    this.unhost()
+    this.channel.leave()
   }
   again(){this.send({type:'again'})}
   drive(input:Drive,ray?:Ray,recover=false){

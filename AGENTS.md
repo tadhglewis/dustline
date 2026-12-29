@@ -1,6 +1,6 @@
 # DUSTLINE — Agent Guide
 
-DUSTLINE is a MIT-licensed WebGL2 lunar rover chase & 1v1 duel game built with TypeScript, Three.js (`0.187`), Rapier 3D WASM (`120 Hz`), Blender GLBs, NASA LROC Apollo 15 terrain, and procedural Web Audio. Solo modes pack into a single offline HTML file (`DUSTLINE.html`); private 1v1 human rooms run on an optional local/LAN WebSocket server.
+DUSTLINE is a MIT-licensed WebGL2 lunar rover chase & 1v1 duel game built with TypeScript, Three.js (`0.187`), Rapier 3D WASM (`120 Hz`), Blender GLBs, NASA LROC Apollo 15 terrain, and procedural Web Audio. Solo modes pack into a single offline HTML file (`DUSTLINE.html`); private 1v1 human rooms run on Devs Listened multiplayer, in the browser of whoever opened the room.
 
 Read [`HANDOFF.md`](HANDOFF.md) for current release state, Wave 1–4 results, benchmarks, and prioritized next work. Read [`progress.md`](progress.md) for the chronological engineering log.
 
@@ -18,7 +18,7 @@ When fanning out parallel builders in isolated git worktrees, assign disjoint fi
 | **VFX & Surface Traces** | `src/render/traces.ts`, `src/render/fragments.ts` |
 | **Camera, Cockpit, UI & Boot** | `src/render/stage.ts`, `src/render/cockpit.ts`, `src/render/budget.ts`, `src/render/file.ts`, `src/ui/{hud,menu}.ts`, `src/photo.ts`, `src/main.ts`, `src/style.css`, `index.html` |
 | **Audio** | `src/audio.ts` |
-| **Multiplayer Server** | `server/{start,rooms,history}.ts`, `src/network/{protocol,room}.ts` |
+| **Multiplayer** | `src/network/{match,history,protocol,room}.ts`, `src/multiplayer.d.ts` |
 
 ---
 
@@ -45,12 +45,12 @@ When fanning out parallel builders in isolated git worktrees, assign disjoint fi
 # Tests & builds
 npm test                          # 64 unit/simulation tests (node --import tsx --test)
 npm run build                     # tsc --noEmit && vite build -> dist/
-npm run release                   # build + offline (DUSTLINE.html) + package:server (DUSTLINE-server.zip)
+npm run release                   # build + offline (DUSTLINE.html)
 
 # Local servers
-npm run dev                       # Vite dev + room server on http://127.0.0.1:5188
-npm start                         # Production preview + room server on http://127.0.0.1:5189
-npm run lan                       # LAN room server on port 5190
+npm run dev                       # Vite dev on http://127.0.0.1:5188
+npm start                         # Production preview on http://127.0.0.1:5189
+npm run lan                       # Preview for other devices on port 5190
 
 # Verification & Gauntlet Loop harness (requires preview running on :5189)
 node scripts/check-ui.mjs http://127.0.0.1:5189/ .cache/manual/menu menu

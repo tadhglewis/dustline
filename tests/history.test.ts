@@ -5,7 +5,7 @@ import {loadCourse} from '../scripts/harness'
 import {Encounter} from '../src/simulation/encounter'
 import {neutral} from '../src/simulation/arena'
 import {CRATER,STEP} from '../src/simulation/course'
-import {RecentPoses} from '../server/history'
+import {RecentPoses} from '../src/network/history'
 
 const course=loadCourse()
 test('a pulse reaches the visible passing rover at the frame the driver actually saw',()=>{

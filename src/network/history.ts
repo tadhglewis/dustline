@@ -1,6 +1,6 @@
 import {Vector3} from 'three'
-import {opponent,type Arena,type Side} from '../src/simulation/arena'
-import {STEP} from '../src/simulation/course'
+import {opponent,type Arena,type Side} from '../simulation/arena'
+import {STEP} from '../simulation/course'
 
 // A pulse can refer to the pose the driver actually saw, up to 200 ms ago.
 // Store only server poses and eligibility, never a hit claimed by a client.

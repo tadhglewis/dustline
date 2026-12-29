@@ -14,7 +14,9 @@ import {byId, Menu} from './ui/menu'
 import {Hud,stabilize} from './ui/hud'
 import {Recorder,Playback,Clip,SECONDS,type Take} from './reel'
 import {Photo} from './photo'
-import {Room,invited,address} from './network/room'
+import {Room,explain} from './network/room'
+import type {JoinError,Room as Channel} from './multiplayer'
+import type {Duel} from './network/protocol'
 
 const button=(id:string)=>byId(id) as HTMLButtonElement
 async function main(){
@@ -159,9 +161,8 @@ async function main(){
     menu.show('driving',game);t=performance.now()
     paint(0)
   }
-  function home(keepInvite=false){
+  function home(){
     room?.close();room=undefined
-    if(!keepInvite&&location.hash&&location.protocol!=='file:')history.replaceState(null,'',location.pathname+location.search)
     discard();heldDrive.clear();choose('quick');reset();radio.stop()
     park();menu.show('title',game);paint(0)
   }
@@ -181,10 +182,16 @@ async function main(){
     paint(0)
   }
   function waiting(left:boolean){
-    if(!room)return
-    const link=address(room.id)
+    const network=room
+    if(!network)return
+    const {rival,link}=network
+    if(network.offline){
+      lobby('Connection lost','Reconnecting. The duel starts again when you are both back.','',()=>{});return
+    }
     lobby(left?'Rival left':'Room ready',
-      'Send this link to one friend. The countdown begins when they join.','Copy invite',async()=>{
+      rival?rival.away?'Your rival lost the connection. The countdown begins when they are back.':'Your rival is getting ready. The countdown begins when they join.':
+      'Send this link to one friend. The countdown begins when they join.',rival?'':'Invite a friend',async()=>{
+        if(DevsListened.invite())return
         try{
           if(!window.navigator.clipboard)throw Error()
           await window.navigator.clipboard.writeText(link)
@@ -194,11 +201,10 @@ async function main(){
           roomAction.textContent=document.execCommand('copy')?'Copied':'Select and copy'
         }
       })
+    if(rival)return
     invite.hidden=false;invite.value=link
     invite.onclick=()=>invite.select()
-    byId('network-scope').textContent=['localhost','127.0.0.1','[::1]'].includes(location.hostname)?
-      'This link works on this computer. Open the LAN edition on your Wi-Fi address to play from two devices.':
-      'Both drivers need access to this server. Leave this window open.'
+    byId('network-scope').textContent='Leave this window open.'
   }
   function votes(){
     if(!rematch||menu.screen!=='result')return
@@ -206,18 +212,27 @@ async function main(){
     button('again').disabled=privateRestart
     if(privateRestart)button('again').textContent='Waiting'
   }
-  function connect(id?:string){
-    if(location.protocol==='file:'){
-      lobby('Private duel','Private rooms need the DUSTLINE server. The standalone edition includes the chase, quick run and AI duel.',
-        'Open local server',()=>window.open('http://127.0.0.1:5189/?mode=duel','_blank','noopener'))
+  const seats={maxPlayers:2}
+  function closed(why:string){
+    room=undefined;radio.stop()
+    lobby('Room closed',why,'New room',connect)
+  }
+  const refused=(error:JoinError)=>closed(explain(error.reason))
+  function connect(){
+    if(!window.DevsListened){
+      lobby('Private duel','Private duels need an internet connection. The chase, quick run and AI duel work without one.','',()=>{})
       return
     }
-    room?.close()
+    // The site around the game has its own invite sheet. It opens the room.
+    if(DevsListened.invite())return
     lobby('Connecting','Opening a private room…','',()=>{})
-    if(!manual)radio.start()
-    const network=room=new Room(id)
+    DevsListened.join<Duel>(seats).then(enter,refused)
+  }
+  function enter(channel:Channel<Duel>){
+    room?.close()
+    const network=room=new Room(channel,maps.course)
+    menu.choose('duel')
     network.onWait=left=>{
-      if(!left&&id)return
       if(left&&['result','replay'].includes(menu.screen)){
         rematch='Your rival left the room. Invite another driver to play again.'
         privateRestart=false;votes();return
@@ -233,10 +248,12 @@ async function main(){
       rematch=mine?'Waiting for your rival to accept…':other?'Your rival wants a rematch.':''
       votes()
     }
-    network.onError=why=>{
-      room=undefined;radio.stop()
-      lobby('Room closed',why,'New room',()=>connect())
-    }
+    network.onError=closed
+    // Whoever opened the room is ready. Everyone else, also after a reload,
+    // presses the button first, so that the browser allows sound.
+    if(channel.isHost&&!channel.returned){network.ready();return}
+    lobby('Join duel','A friend is waiting in Dish Crater. Grab the cell, reach the blue gate and score three times. Pulse your rival to knock it loose.',
+      'Join duel',()=>{if(!manual)radio.start();network.ready()})
   }
   function results(){
     menu.show('result',game,!!take)
@@ -349,9 +366,9 @@ async function main(){
   }
   button('start').onclick=activate;button('again').onclick=activate
   button('restart').onclick=()=>beginRun(false,true,menu.screen==='paused'&&game.sector>0)
-  button('home').onclick=()=>home();button('hold').onclick=pause
-  button('private').onclick=()=>connect()
-  button('back').onclick=()=>home();button('rescue').onclick=recover
+  button('home').onclick=home;button('hold').onclick=pause
+  button('private').onclick=connect
+  button('back').onclick=home;button('rescue').onclick=recover
   button('skip').onclick=()=>skip()
   button('watch').onclick=()=>watch();button('save').onclick=()=>watch(true)
   button('picture').onclick=photograph;button('photo-close').onclick=()=>skip()
@@ -559,12 +576,13 @@ async function main(){
     acc-=n*STEP
     frame(paced,n)
   }
-  const id=invited()
-  home(true)
-  if(id){
-    menu.choose('duel')
-    lobby('Join duel','A friend is waiting in Dish Crater. Grab the cell, reach the blue gate and score three times. Pulse your rival to knock it loose.',
-      'Join duel',()=>connect(id))
+  home()
+  if(window.DevsListened){
+    if(DevsListened.invitedTo){
+      menu.choose('duel')
+      lobby('Connecting','Joining your friend…','',()=>{})
+    }
+    DevsListened.withFriends<Duel>(seats,enter,refused)
   }
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     byId('boot').classList.add('done')
