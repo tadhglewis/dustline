@@ -24,7 +24,6 @@ The highlights on the rover and nearly black shadows were judged against the [Ap
 
 - [Three.js](three.txt) and [meshoptimizer](meshoptimizer.txt) · MIT
 - [Rapier 3D](rapier.txt) · Apache 2.0
-- [ws](ws.txt) · MIT, for the optional private-room server
 - [Barlow](barlow.txt), [Barlow Condensed](barlow-condensed.txt) and [IBM Plex Mono](ibm-plex-mono.txt) via Fontsource · SIL Open Font License 1.1
 
 The game serves its graphics, physics, models, maps and typography locally.

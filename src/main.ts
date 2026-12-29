@@ -252,8 +252,8 @@ async function main(){
     // Whoever opened the room is ready. Everyone else, also after a reload,
     // presses the button first, so that the browser allows sound.
     if(channel.isHost&&!channel.returned){network.ready();return}
-    lobby('Join duel','A friend is waiting in Dish Crater. Grab the cell, reach the blue gate and score three times. Pulse your rival to knock it loose.',
-      'Join duel',()=>{if(!manual)radio.start();network.ready()})
+    lobby(channel.isHost?'Back to the duel':'Join duel',(channel.isHost?'':'A friend is waiting in Dish Crater. ')+'Grab the cell, reach the blue gate and score three times. Pulse your rival to knock it loose.',
+      channel.isHost?'Continue':'Join duel',()=>{if(!manual)radio.start();network.ready()})
   }
   function results(){
     menu.show('result',game,!!take)
