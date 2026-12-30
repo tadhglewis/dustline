@@ -39,23 +39,32 @@ export class Room {
   private time=0
   private closed=false
   private isReady=false
+  private seated=false
   private drawn=0
   delay=0
   round=0
   side=0
   latency=0
   onWait=(_left:boolean)=>{}
+  // The rival came, went or lost the connection while no duel is on.
+  onRival=()=>{}
   onStart=(_sample:Sample)=>{}
   onError=(_why:string)=>{}
   onVote=(_mine:boolean,_other:boolean)=>{}
   constructor(private channel:Channel<Duel>,private course:Course){
-    this.ping=window.setInterval(()=>this.send({type:'ping',at:performance.now()}),2300)
+    this.ping=window.setInterval(()=>{
+      this.send({type:'ping',at:performance.now()})
+      // What we send while the host is offline never arrives.
+      if(this.isReady&&!this.seated)this.send({type:'ready',round:this.round})
+    },2300)
     const mine=()=>channel.me.id
     channel.on('driver',(msg,from)=>this.receive(from.id,msg))
     channel.on('duel',(msg,from)=>{if(from.isHost)this.take(msg)})
-    channel.on('away',p=>this.match?.away(p.id,true))
-    channel.on('back',p=>this.match?.away(p.id,false))
-    channel.on('leave',p=>this.match?.leave(p.id))
+    const rival=()=>{if(!this.round&&!this.closed)this.onRival()}
+    channel.on('join',rival)
+    channel.on('away',p=>{this.match?.away(p.id,true);rival()})
+    channel.on('back',p=>{this.match?.away(p.id,false);rival()})
+    channel.on('leave',p=>{this.match?.leave(p.id);rival()})
     channel.on('host',()=>this.arrange())
     channel.on('offline',()=>{
       this.match?.away(mine(),true)
@@ -76,7 +85,7 @@ export class Room {
   get isHost(){return this.channel.isHost}
   get offline(){return !!window.DevsListened&&!window.DevsListened.room}
   get rival(){return this.channel.others[0]}
-  // Only a driver who has pressed the button takes a seat.
+  // Takes a seat. The countdown begins when both have one.
   ready(){this.isReady=true;this.arrange()}
   private arrange(){
     if(this.closed)return
@@ -86,6 +95,7 @@ export class Room {
       this.stop=clock(()=>match.advance(performance.now()))
       this.channel.send('duel',{type:'hello'})
     }
+    this.seated=false
     if(this.isReady)this.send({type:'ready',round:this.round})
   }
   private unhost(){
@@ -107,8 +117,9 @@ export class Room {
     if(this.closed)return
     switch(msg.type){
       case 'hello':this.arrange();return
-      case 'joined':this.queue=[];this.round=0;this.onWait(false);return
+      case 'joined':this.seated=true;this.queue=[];this.round=0;this.onWait(false);return
       case 'start':
+        this.seated=true
         this.queue=[msg.sample];this.time=this.sent=this.drawn=0;this.lastInput=''
         this.round=msg.round;this.side=msg.side
         this.delay=performance.now()+msg.delay*1000-this.latency*.5

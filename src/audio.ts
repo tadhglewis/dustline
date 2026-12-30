@@ -913,6 +913,9 @@ export class Radio {
     if(on)void ctx.suspend()
     else if(!this.muted)void ctx.resume()
   }
+  // A duel can start before the driver touched anything. Browsers hold the
+  // sound back until then.
+  wake(){if(this.mix&&!this.paused&&!this.muted&&this.ctx?.state==='suspended')void this.ctx.resume()}
   stop(){
     if(this.ctx)this.mix?.stop(this.ctx.currentTime)
     if(this.capture)this.bus?.output.disconnect(this.capture)
