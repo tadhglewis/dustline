@@ -167,8 +167,6 @@ async function main(){
     park();menu.show('title',game);paint(0)
   }
 
-  // A private invite opens a ready screen so the driver can start audio
-  // and read the controls before taking the second seat.
   const invite=byId('invite') as HTMLInputElement,roomAction=button('room-action')
   function lobby(title:string,hint:string,action:string,run:()=>void){
     if(menu.screen!=='title'&&menu.screen!=='lobby'){
@@ -188,7 +186,7 @@ async function main(){
     if(network.offline){
       lobby('Connection lost','Reconnecting. The duel starts again when you are both back.','',()=>{});return
     }
-    lobby(left?'Rival left':'Room ready',
+    lobby(left&&!rival?'Rival left':'Room ready',
       rival?rival.away?'Your rival lost the connection. The countdown begins when they are back.':'Your rival is getting ready. The countdown begins when they join.':
       'Send this link to one friend. The countdown begins when they join.',rival?'':'Invite a friend',async()=>{
         if(DevsListened.invite())return
@@ -232,7 +230,10 @@ async function main(){
     room?.close()
     const network=room=new Room(channel,maps.course)
     menu.choose('duel')
-    network.onWait=left=>{
+    let left=false
+    network.onRival=()=>{if(menu.screen==='lobby')waiting(left)}
+    network.onWait=gone=>{
+      left=gone
       if(left&&['result','replay'].includes(menu.screen)){
         rematch='Your rival left the room. Invite another driver to play again.'
         privateRestart=false;votes();return
@@ -249,11 +250,9 @@ async function main(){
       votes()
     }
     network.onError=closed
-    // Whoever opened the room is ready. Everyone else, also after a reload,
-    // presses the button first, so that the browser allows sound.
-    if(channel.isHost&&!channel.returned){network.ready();return}
-    lobby(channel.isHost?'Back to the duel':'Join duel',(channel.isHost?'':'A friend is waiting in Dish Crater. ')+'Grab the cell, reach the blue gate and score three times. Pulse your rival to knock it loose.',
-      channel.isHost?'Continue':'Join duel',()=>{if(!manual)radio.start();network.ready()})
+    // Nobody has a button to press: whoever is here wants to play. The
+    // countdown leaves time to read the controls.
+    network.ready()
   }
   function results(){
     menu.show('result',game,!!take)
@@ -372,6 +371,7 @@ async function main(){
   button('skip').onclick=()=>skip()
   button('watch').onclick=()=>watch();button('save').onclick=()=>watch(true)
   button('picture').onclick=photograph;button('photo-close').onclick=()=>skip()
+  for(const press of ['pointerdown','keydown'])window.addEventListener(press,()=>radio.wake(),true)
   window.addEventListener('keydown',e=>{
     if(e.ctrlKey||e.metaKey||e.altKey)return
     if(photo.active){
